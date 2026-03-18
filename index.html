@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sudoku Solver</title>
+<style>
+:root {
+  --bg:#f7f6f3; --surface:#fff; --border:#d3d1c7; --border-strong:#2c2c2a;
+  --text:#2c2c2a; --muted:#888780; --mono:'Courier New',monospace;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --blue:#185fa5; --blue-bg:rgba(24,95,165,.08);
+  --green:#0f6e56; --green-bg:rgba(15,110,86,.1);
+  --amber:#ba7517; --amber-bg:rgba(186,117,23,.1);
+  --red:#a32d2d; --red-bg:rgba(163,45,45,.1);
+  --purple:#533ab7; --purple-bg:rgba(83,58,183,.08);
+  --r:8px;
+}
+html.dark {
+  --bg:#111113; --surface:#1c1c1f; --border:#2e2e33; --border-strong:#8a8a96;
+  --text:#e2e2e8; --muted:#5a5a65;
+  --blue:#74aadf; --blue-bg:rgba(116,170,223,.12);
+  --green:#4cc89a; --green-bg:rgba(76,200,154,.12);
+  --amber:#f0b340; --amber-bg:rgba(240,179,64,.12);
+  --red:#e8706f; --red-bg:rgba(232,112,111,.12);
+  --purple:#b09ef7; --purple-bg:rgba(176,158,247,.12);
+}
+html.dark body{color:var(--text)}
+html.dark button{background:var(--surface);color:var(--text);border-color:var(--border)}
+html.dark button:hover{background:#26262b}
+html.dark .dcell{background:var(--surface)}
+html.dark .dcell.dgiven{background:#222228}
+html.dark #server-url{background:var(--surface);color:var(--text);border-color:var(--border)}
+html.dark #domain-panel,html.dark #trace-panel{background:var(--surface);border-color:var(--border)}
+#dm-toggle{position:fixed;top:1rem;right:1rem;width:44px;height:24px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface);cursor:pointer;padding:0;transition:background .25s,border-color .25s;z-index:100;display:flex;align-items:center}
+#dm-toggle::before{content:'☀';font-size:11px;position:absolute;left:5px;opacity:1;transition:opacity .2s}
+#dm-toggle::after{content:'';position:absolute;top:4px;left:4px;width:14px;height:14px;border-radius:50%;background:#aaa;transition:transform .25s,background .25s}
+html.dark #dm-toggle::before{content:'☽';left:auto;right:5px}
+html.dark #dm-toggle::after{transform:translateX(20px);background:var(--blue)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--sans);background:var(--bg);min-height:100vh;padding:1.5rem 1rem}
+#app{display:grid;grid-template-columns:460px 1fr;gap:1.5rem;max-width:960px;margin:0 auto;align-items:start}
+@media(max-width:760px){#app{grid-template-columns:1fr}}
+
+/* ── Left panel ── */
+#left h1{font-family:Georgia,serif;font-size:20px;font-weight:normal;margin-bottom:4px}
+#left h1 span{font-size:12px;font-family:var(--mono);color:var(--muted);display:block;margin-top:2px}
+
+/* Board */
+#board{display:grid;grid-template-columns:repeat(9,1fr);border:2.5px solid var(--border-strong);border-radius:4px;overflow:hidden;background:var(--surface);margin:1rem 0;width:100%;max-width:420px}
+.cell{aspect-ratio:1;display:flex;align-items:center;justify-content:center;border:.5px solid var(--border);position:relative;transition:background .1s}
+.cell input{width:100%;height:100%;border:none;background:transparent;text-align:center;font-size:clamp(13px,3.2vw,21px);font-weight:600;font-family:var(--mono);color:var(--text);outline:none;cursor:text;caret-color:var(--blue)}
+.cell.given input{color:var(--text);cursor:default}
+.cell.user-set input{color:var(--blue)}
+.cell.c-assign{background:var(--amber-bg)} .cell.c-assign input{color:var(--amber)}
+.cell.c-conflict{background:var(--red-bg)} .cell.c-conflict input{color:var(--red)}
+.cell.c-backtrack{background:var(--purple-bg)} .cell.c-backtrack input{color:var(--purple)}
+.cell.c-solved{background:var(--green-bg)} .cell.c-solved input{color:var(--green)}
+.cell.c-restored{background:rgba(83,58,183,.04)} .cell.c-restored input{color:#7f77dd}
+.cell.c-pruned{background:rgba(163,45,45,.04)} .cell.c-pruned input{color:#c97b7b}
+.cell.bx{border-right:2px solid var(--border-strong)}
+.cell.by{border-bottom:2px solid var(--border-strong)}
+
+/* Controls */
+.ctrl-row{display:flex;gap:6px;flex-wrap:wrap;max-width:420px}
+button{padding:8px 14px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12px;font-family:var(--sans);border-radius:var(--r);cursor:pointer;transition:background .1s;white-space:nowrap}
+button:hover{background:#eeecea}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.btn-primary{border-color:#888780;font-weight:600}
+.btn-sm{font-size:11px;padding:5px 10px;color:var(--muted)}
+
+/* Speed */
+.speed-row{display:flex;align-items:center;gap:8px;max-width:420px;margin-top:.6rem}
+.speed-row label{font-size:11px;color:var(--muted);white-space:nowrap}
+input[type=range]{flex:1}
+
+/* Stats row */
+.stats{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.75rem;max-width:420px}
+.stat{font-size:12px;color:var(--muted)} .stat b{color:var(--text)}
+
+/* Status */
+#status{font-size:12px;font-family:var(--mono);color:var(--muted);margin-top:.5rem;max-width:420px;min-height:16px}
+#status.ok{color:var(--green)} #status.err{color:var(--red)}
+
+/* Server row */
+.server-row{display:flex;align-items:center;gap:6px;max-width:420px;margin-top:1rem}
+.server-row label{font-size:11px;color:var(--muted);white-space:nowrap}
+#server-url{flex:1;padding:6px 9px;border:1px solid var(--border);border-radius:var(--r);font-size:11px;font-family:var(--mono);color:var(--text);background:var(--surface);outline:none}
+#server-url:focus{border-color:#888780}
+#conn-dot{width:8px;height:8px;border-radius:50%;background:#ccc;flex-shrink:0}
+#conn-dot.ok{background:#1d9e75} #conn-dot.err{background:#e24b4a}
+
+/* ── Right panel ── */
+#right{display:flex;flex-direction:column;gap:1rem}
+
+/* Domain grid */
+#domain-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:1rem}
+#domain-panel h3{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:.75rem}
+#domain-grid{display:grid;grid-template-columns:repeat(9,1fr);gap:2px;border:1.5px solid var(--border-strong);border-radius:3px;overflow:hidden}
+.dcell{aspect-ratio:1;background:var(--surface);border:.5px solid var(--border);display:grid;position:relative;font-size:clamp(4px,1.1vw,8px);font-family:var(--mono)}
+.dcell.dgiven{background:#f0ede8}
+.dcell.dactive{outline:2px solid var(--amber);outline-offset:-1px;z-index:2}
+.dcell.dconflict{outline:2px solid var(--red);outline-offset:-1px;z-index:2}
+.dcell.dbacktrack{outline:2px solid var(--purple);outline-offset:-1px;z-index:2}
+.dcell .dval{display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:500;line-height:1}
+.dcell .dval.alive{color:var(--text)}
+.dcell .dval.pruned-now{color:var(--red);text-decoration:line-through}
+.bxd{border-right:1.5px solid var(--border-strong)}
+.byd{border-bottom:1.5px solid var(--border-strong)}
+
+/* Trace log */
+#trace-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:1rem}
+#trace-panel h3{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:.75rem;display:flex;justify-content:space-between;align-items:center}
+#trace-panel h3 span{font-weight:400;font-size:11px;text-transform:none;letter-spacing:0}
+#trace-log{height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;font-size:11px;font-family:var(--mono)}
+.tentry{padding:5px 8px;border-radius:5px;border-left:3px solid transparent;line-height:1.5;cursor:pointer;transition:background .1s}
+.tentry:hover{background:var(--bg)}
+.tentry.t-assign{border-color:var(--amber);background:var(--amber-bg);color:var(--amber)}
+.tentry.t-conflict{border-color:var(--red);background:var(--red-bg);color:var(--red)}
+.tentry.t-backtrack{border-color:var(--purple);background:var(--purple-bg);color:var(--purple)}
+.tentry.t-current{outline:1.5px solid currentColor}
+.step-tag{font-weight:700;margin-right:5px}
+</style>
+</head>
+<body>
+<button id="dm-toggle" onclick="toggleDark()" title="Toggle dark mode"></button>
+<div id="app">
+<!-- LEFT: Board + controls -->
+<div id="left">
+  <h1>Sudoku Solver <span>backtracking + forward-checking</span></h1>
+  <p style="font-size:13px;color:var(--text);font-family:var(--mono);margin-bottom:.5rem;opacity:.75">Made by: Siddhansh (436) &nbsp;·&nbsp; Aryan (389) &nbsp;·&nbsp; Arnav (410) &nbsp;·&nbsp; Aditya (438)</p>
+
+  <div id="board"></div>
+
+  <div class="ctrl-row">
+    <button class="btn-primary" id="btn-solve" onclick="startSolve()">Solve</button>
+    <button id="btn-play" onclick="togglePlay()" disabled>Play ▶</button>
+    <button id="btn-prev" onclick="stepBy(-1)" disabled>◀ Prev</button>
+    <button id="btn-next" onclick="stepBy(1)" disabled>Next ▶</button>
+    <button onclick="resetToGiven()">Reset</button>
+    <button onclick="clearBoard()">Clear</button>
+  </div>
+
+  <div class="ctrl-row" style="margin-top:.5rem">
+    <span style="font-size:11px;color:var(--muted);align-self:center">Presets:</span>
+    <button class="btn-sm" onclick="loadPreset(0)">Easy</button>
+    <button class="btn-sm" onclick="loadPreset(1)">Medium</button>
+    <button class="btn-sm" onclick="loadPreset(2)">Hard</button>
+    <button class="btn-sm" onclick="loadPreset(3)">Expert</button>
+  </div>
+
+  <div class="speed-row">
+    <label>Playback speed</label>
+    <input type="range" id="speed" min="0" max="4" value="2" step="1" oninput="document.getElementById('speed-lbl').textContent=speedLabels[this.value]">
+    <label id="speed-lbl">Normal</label>
+  </div>
+
+  <div class="stats">
+    <div class="stat">Step <b id="st-cur">—</b> / <b id="st-total">—</b></div>
+    <div class="stat">Assigns <b id="st-assign">—</b></div>
+    <div class="stat">Backtracks <b id="st-bt">—</b></div>
+    <div class="stat">Conflicts <b id="st-conf">—</b></div>
+  </div>
+
+  <div id="status">Load a preset or enter a puzzle, then hit Solve.</div>
+
+  <div class="server-row">
+    <div id="conn-dot"></div>
+    <label>Backend</label>
+    <input id="server-url" type="text" value="http://localhost:5000">
+    <button class="btn-sm" onclick="pingServer()">Ping</button>
+  </div>
+</div>
+
+<!-- RIGHT: Domain viewer + trace log -->
+<div id="right">
+  <div id="domain-panel">
+    <h3>Domain viewer <span id="domain-caption">— remaining values per cell</span></h3>
+    <div id="domain-grid"></div>
+  </div>
+
+  <div id="trace-panel">
+    <h3>Decision trace <span id="trace-caption"></span></h3>
+    <div id="trace-log"></div>
+  </div>
+</div>
+</div>
+
+<script>
+const PRESETS = [
+  "530070000600195000098000060800060003400803001700020006060000280000419005000080079",
+  "000000907000420180000705026100904000050000040000507009920108000034059000507000000",
+  "800000000003600000070090200060082300050070006000000419200000700000003005000800061",
+  "000004030009200650004050900080002000700000002000300070002060800065001400010400000"
+];
+const speedLabels = ["Slow","Normal","Fast","Turbo","Instant"];
+const speedMs     = [600, 150, 40, 8, 0];
+
+let board = Array(81).fill(0);
+let given = Array(81).fill(false);
+let trace = [];
+let initialDomains = {};
+let solvedBoard = null;
+let curStep = -1;
+let playing = false;
+let playTimer = null;
+
+// ── Build board DOM ──
+function buildBoard() {
+  const el = document.getElementById('board');
+  el.innerHTML = '';
+  for (let i = 0; i < 81; i++) {
+    const r = Math.floor(i/9), c = i%9;
+    const div = document.createElement('div');
+    div.className = 'cell';
+    if (c===2||c===5) div.classList.add('bx');
+    if (r===2||r===5) div.classList.add('by');
+    const inp = document.createElement('input');
+    inp.type='text'; inp.maxLength=1; inp.id='c'+i;
+    inp.addEventListener('input', e => {
+      const v = parseInt(e.target.value);
+      if(v>=1&&v<=9){board[i]=v;given[i]=false;e.target.value=v;div.className=div.className.replace(/\bc-\w+\b/g,'').replace(/\buser-set\b/g,'').trim()+' user-set';}
+      else{board[i]=0;given[i]=false;e.target.value='';div.className=div.className.replace(/\bc-\w+\b|\buser-set\b/g,'').trim();}
+      resetTraceState();
+    });
+    inp.addEventListener('keydown', e => {
+      if(['Backspace','Delete'].includes(e.key)){board[i]=0;given[i]=false;e.target.value='';inp.parentElement.className=inp.parentElement.className.replace(/\bc-\w+\b|\buser-set\b|\bgiven\b/g,'').trim();resetTraceState();}
+    });
+    div.appendChild(inp); el.appendChild(div);
+  }
+}
+
+// ── Build domain grid DOM ──
+function buildDomainGrid() {
+  const el = document.getElementById('domain-grid');
+  el.innerHTML = '';
+  for (let i = 0; i < 81; i++) {
+    const r = Math.floor(i/9), c = i%9;
+    const div = document.createElement('div');
+    div.className = 'dcell';
+    if(c===2||c===5) div.classList.add('bxd');
+    if(r===2||r===5) div.classList.add('byd');
+    div.id = 'dc'+i;
+    div.style.gridTemplateColumns='repeat(3,1fr)';
+    div.style.gridTemplateRows='repeat(3,1fr)';
+    for(let v=1;v<=9;v++){
+      const s=document.createElement('div');
+      s.className='dval'; s.id=`dv${i}_${v}`; s.textContent=v;
+      div.appendChild(s);
+    }
+    el.appendChild(div);
+  }
+}
+
+function renderDomainGrid(domainSnapshot, activeCell, prunedCells=[], type='') {
+  for(let i=0;i<81;i++){
+    const dc=document.getElementById('dc'+i);
+    if(!dc) continue;
+    dc.className=dc.className.replace(/\bdactive\b|\bdconflict\b|\bdbacktrack\b|\bdgiven\b/g,'').trim();
+    if(given[i]||board[i]) { dc.classList.add('dgiven'); }
+    if(i===activeCell){
+      if(type==='conflict') dc.classList.add('dconflict');
+      else if(type==='backtrack') dc.classList.add('dbacktrack');
+      else dc.classList.add('dactive');
+    }
+    const key=String(i);
+    const domain = domainSnapshot && domainSnapshot[key] ? new Set(domainSnapshot[key]) : null;
+    const isPruned = prunedCells.includes(i);
+    for(let v=1;v<=9;v++){
+      const dv=document.getElementById(`dv${i}_${v}`);
+      if(!dv) continue;
+      dv.className='dval';
+      if(given[i]||board[i]){
+        dv.className+= (board[i]===v)?' alive':' ';
+      } else if(domain){
+        if(domain.has(v)) dv.classList.add('alive');
+        // highlight pruned-now: if this peer was pruned and doesn't have v anymore
+      } else {
+        dv.classList.add('alive');
+      }
+      if(isPruned && domain && !domain.has(v)) dv.classList.add('pruned-now');
+    }
+  }
+}
+
+// ── Board rendering ──
+function renderBoard(highlight={}) {
+  for(let i=0;i<81;i++){
+    const inp=document.getElementById('c'+i);
+    if(!inp) continue;
+    const div=inp.parentElement;
+    let cls='cell';
+    if(div.classList.contains('bx')) cls+=' bx';
+    if(div.classList.contains('by')) cls+=' by';
+    if(given[i]){ cls+=' given'; inp.value=board[i]||''; inp.readOnly=true; }
+    else if(board[i]){ cls+=' user-set'; inp.value=board[i]; inp.readOnly=true; }
+    else{ inp.value=''; inp.readOnly=true; }
+    if(highlight[i]) cls+=' '+highlight[i];
+    div.className=cls;
+  }
+}
+
+function loadPreset(idx){
+  const s=PRESETS[idx];
+  for(let i=0;i<81;i++){board[i]=parseInt(s[i])||0;given[i]=board[i]>0;}
+  resetTraceState(); renderBoard();
+  setStatus('Puzzle loaded — press Solve.');
+}
+
+function clearBoard(){
+  board.fill(0);given.fill(false);resetTraceState();renderBoard();setStatus('Board cleared.');
+}
+
+function resetToGiven(){
+  for(let i=0;i<81;i++) if(!given[i]) board[i]=0;
+  resetTraceState();renderBoard();setStatus('Reset to initial puzzle.');
+}
+
+function resetTraceState(){
+  trace=[];solvedBoard=null;curStep=-1;playing=false;
+  clearInterval(playTimer);
+  document.getElementById('btn-play').disabled=true;
+  document.getElementById('btn-prev').disabled=true;
+  document.getElementById('btn-next').disabled=true;
+  document.getElementById('btn-play').textContent='Play ▶';
+  document.getElementById('trace-log').innerHTML='';
+  document.getElementById('trace-caption').textContent='';
+  document.getElementById('st-cur').textContent='—';
+  document.getElementById('st-total').textContent='—';
+  document.getElementById('st-assign').textContent='—';
+  document.getElementById('st-bt').textContent='—';
+  document.getElementById('st-conf').textContent='—';
+  renderDomainGrid(null,-1);
+}
+
+function setStatus(msg,type=''){const el=document.getElementById('status');el.textContent=msg;el.className=type;}
+function getServer(){return document.getElementById('server-url').value.replace(/\/$/,'');}
+
+async function pingServer(){
+  const dot=document.getElementById('conn-dot'); dot.className='';
+  try{
+    const r=await fetch(getServer()+'/health');
+    const d=await r.json();
+    dot.className=d.status==='ok'?'ok':'err';
+    setStatus(d.status==='ok'?'Backend connected.':'Unexpected response.',d.status==='ok'?'ok':'err');
+  }catch{dot.className='err';setStatus('Cannot reach backend. Is app.py running?','err');}
+}
+
+// ── Solve ──
+async function startSolve(){
+  if(!board.some(v=>v>0)){setStatus('Enter a puzzle first.','err');return;}
+  resetToGiven(); resetTraceState(); renderBoard();
+  setStatus('Sending to backend…');
+  document.getElementById('btn-solve').disabled=true;
+  try{
+    const res=await fetch(getServer()+'/solve',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({board:[...board]})
+    });
+    const data=await res.json();
+    document.getElementById('btn-solve').disabled=false;
+    if(data.error && !data.solved){setStatus(data.error,'err');return;}
+
+    trace=data.trace||[];
+    initialDomains=data.initial_domains||{};
+    solvedBoard=data.board;
+
+    // Count step types
+    let assigns=0,bts=0,confs=0;
+    trace.forEach(t=>{if(t.type==='assign')assigns++;else if(t.type==='backtrack')bts++;else if(t.type==='conflict')confs++;});
+
+    document.getElementById('st-total').textContent=trace.length;
+    document.getElementById('st-assign').textContent=assigns;
+    document.getElementById('st-bt').textContent=bts;
+    document.getElementById('st-conf').textContent=confs;
+
+    buildTraceLog();
+    document.getElementById('btn-play').disabled=false;
+    document.getElementById('btn-next').disabled=false;
+
+    if(data.trace_truncated) setStatus(`Solved! Trace capped at ${trace.length} steps (puzzle is complex).`,'ok');
+    else setStatus(`Solved in ${trace.length} steps. Press Play or step through.`,'ok');
+
+    // Start at step 0 display
+    applyStep(0);
+
+  }catch(e){
+    document.getElementById('btn-solve').disabled=false;
+    setStatus('Request failed. Is app.py running on '+getServer()+'?','err');
+  }
+}
+
+// ── Build trace log entries ──
+function buildTraceLog(){
+  const log=document.getElementById('trace-log');
+  log.innerHTML='';
+  const icons={'assign':'▶ ASSIGN','conflict':'✕ CONFLICT','backtrack':'↩ BACKTRACK'};
+  trace.forEach((t,idx)=>{
+    const div=document.createElement('div');
+    div.className='tentry t-'+t.type;
+    div.id='te'+idx;
+    const r=Math.floor(t.cell/9),c=t.cell%9;
+    div.innerHTML=`<span class="step-tag">#${idx+1}</span><b>${icons[t.type]}</b> — ${t.reason||`R${r+1}C${c+1} = ${t.val}`}`;
+    div.onclick=()=>applyStep(idx);
+    log.appendChild(div);
+  });
+  document.getElementById('trace-caption').textContent=`(${trace.length} steps)`;
+}
+
+// ── Apply a trace step to board + domain grid ──
+function applyStep(idx){
+  if(idx<0||idx>=trace.length) return;
+  curStep=idx;
+
+  // Reconstruct board state up to this step
+  const b=[...board]; // start from given
+  for(let i=0;i<81;i++) if(!given[i]) b[i]=0;
+
+  for(let s=0;s<=idx;s++){
+    const t=trace[s];
+    if(t.type==='assign') b[t.cell]=t.val;
+    else if(t.type==='backtrack') b[t.cell]=0;
+  }
+
+  const step=trace[idx];
+  const highlight={};
+  if(step.type==='assign'){
+    for(let i=0;i<81;i++){if(!given[i]&&b[i]) highlight[i]='c-assign';}
+    if(step.pruned) step.pruned.forEach(p=>{if(!highlight[p]) highlight[p]='c-pruned';});
+    highlight[step.cell]='c-assign';
+  } else if(step.type==='conflict'){
+    for(let i=0;i<81;i++){if(!given[i]&&b[i]) highlight[i]='c-assign';}
+    highlight[step.cell]='c-conflict';
+    if(step.pruned) step.pruned.forEach(p=>{if(!given[p]&&!b[p]) highlight[p]='c-pruned';});
+  } else if(step.type==='backtrack'){
+    for(let i=0;i<81;i++){if(!given[i]&&b[i]) highlight[i]='c-assign';}
+    highlight[step.cell]='c-backtrack';
+    if(step.restored) step.restored.forEach(p=>{if(!given[p]&&!b[p]) highlight[p]='c-restored';});
+  }
+
+  // Push b values into board array for rendering
+  const tmp=[...board];
+  for(let i=0;i<81;i++) board[i]=given[i]?board[i]:b[i];
+  renderBoard(highlight);
+  board=tmp;
+
+  // Domain grid
+  renderDomainGrid(
+    step.domain_snapshot||{},
+    step.cell,
+    step.type==='assign'?(step.pruned||[]):(step.type==='conflict'?(step.pruned||[]):(step.restored||[])),
+    step.type
+  );
+
+  // Sync board values for domain rendering
+  for(let i=0;i<81;i++){
+    const inp=document.getElementById('c'+i);
+    if(inp&&!given[i]) inp.value=b[i]||'';
+  }
+
+  // Caption
+  const r=Math.floor(step.cell/9),c=step.cell%9;
+  document.getElementById('domain-caption').textContent=
+    `— step ${idx+1}: R${r+1}C${c+1} = ${step.val} (${step.type})`;
+
+  // Stats
+  document.getElementById('st-cur').textContent=idx+1;
+  document.getElementById('btn-prev').disabled=idx<=0;
+
+  // Highlight log entry
+  document.querySelectorAll('.tentry').forEach(e=>e.classList.remove('t-current'));
+  const te=document.getElementById('te'+idx);
+  if(te){
+    te.classList.add('t-current');
+    te.scrollIntoView({block:'nearest',behavior:'smooth'});
+  }
+
+  // If last step and solved, show solved state
+  if(idx===trace.length-1&&solvedBoard){
+    for(let i=0;i<81;i++) if(!given[i]&&solvedBoard[i]){
+      const inp=document.getElementById('c'+i);
+      if(inp){inp.value=solvedBoard[i];inp.parentElement.classList.add('c-solved');}
+    }
+  }
+}
+
+function stepBy(dir){
+  const next=curStep+dir;
+  if(next>=0&&next<trace.length) applyStep(next);
+  if(curStep>=trace.length-1){document.getElementById('btn-next').disabled=true; stopPlay();}
+  else document.getElementById('btn-next').disabled=false;
+}
+
+function togglePlay(){
+  if(playing) stopPlay();
+  else startPlay();
+}
+
+function startPlay(){
+  playing=true;
+  document.getElementById('btn-play').textContent='Pause ⏸';
+  const ms=speedMs[document.getElementById('speed').value];
+  const run=()=>{
+    if(!playing) return;
+    const next=(curStep<0)?0:curStep+1;
+    if(next>=trace.length){stopPlay();return;}
+    applyStep(next);
+    if(ms===0) run(); else playTimer=setTimeout(run,ms);
+  };
+  if(ms===0){
+    // instant: apply all
+    for(let i=(curStep<0?0:curStep+1);i<trace.length;i++) applyStep(i);
+    stopPlay();
+  } else run();
+}
+
+function stopPlay(){
+  playing=false;
+  clearTimeout(playTimer);
+  document.getElementById('btn-play').textContent='Play ▶';
+}
+
+function toggleDark(){
+  document.documentElement.classList.toggle('dark');
+  localStorage.setItem('dm', document.documentElement.classList.contains('dark')?'1':'0');
+}
+if(localStorage.getItem('dm')==='1') document.documentElement.classList.add('dark');
+
+buildBoard();
+buildDomainGrid();
+</script>
+</body>
+</html>
